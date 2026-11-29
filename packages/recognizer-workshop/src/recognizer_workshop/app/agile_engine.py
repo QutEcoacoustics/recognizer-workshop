@@ -38,6 +38,7 @@ from recognizer_workshop.app.services.database_status import (
     database_exists_at,
     delete_usearch_index as _delete_usearch_index,
 )
+from recognizer_workshop.app.services.analysis_counts import get_database_analysis_count
 from recognizer_workshop.app.services.baw_insertions import get_last_filter_for_dataset
 from recognizer_workshop.app.services.inference.inference import run_inference as inference_service_run_inference
 
@@ -798,6 +799,10 @@ class agile_state:
         drive UI state before the engine has initialised a database.
         """
         return database_exists_at(self.config.db_path)
+
+    def get_analysis_count(self, filter_params: dict | bool) -> dict[str, int]:
+        """Count recordings and available embeddings using the active BAW client."""
+        return get_database_analysis_count(self.active_client, filter_params)
 
     def repair_db_index(self, progress_callback=None, stop_event=None):
         """Rebuild the usearch index by re-downloading parquet files."""

@@ -1,9 +1,16 @@
 import os
 from pathlib import Path
+from unittest.mock import Mock
 import pytest
 
 from baw_helpers import baw_api
-from baw_helpers.baw_helpers import simple_filter, get_random_audio_recordings, get_events_for_sites, get_embedding_counts
+from baw_helpers.baw_helpers import (
+    get_analysis_count,
+    simple_filter,
+    get_random_audio_recordings,
+    get_events_for_sites,
+    get_embedding_counts,
+)
 from baw_helpers.baw_helpers import sample_filter_pages
 
 STAGING_URL = "https://api.staging.ecosounds.org"
@@ -152,6 +159,71 @@ def test_get_embedding_counts(prod_api_client):
     )
 
     assert result is not None, "Expected a result dictionary"
+
+
+def test_get_analysis_count_uses_lightweight_recording_and_analysis_queries():
+    client = Mock()
+    client.baw_filter.side_effect = [
+        {"meta": {"paging": {"total": 42}}},
+        {"meta": {"paging": {"total": 17}}},
+    ]
+    recording_filter = {"regions.id": {"in": [11, 12]}}
+
+    result = get_analysis_count(
+        client,
+        recording_filter,
+        analysis_job_id=3,
+        analysis_identifier="perch-embeddings",
+    )
+
+    assert result == {
+        "audio_recording_count": 42,
+        "analysis_count": 17,
+    }
+    assert client.baw_filter.call_count == 2
+    client.baw_filter.assert_any_call(
+        model="audio_recordings",
+        filter_params={
+            "filter": recording_filter,
+            "projection": {"include": ["id"]},
+        },
+        qsp={"page": 1, "items": 1},
+    )
+    client.baw_filter.assert_any_call(
+        model="analysis_jobs/3/items",
+        filter_params={
+            "filter": {
+                **recording_filter,
+                "scripts.analysis_identifier": {"eq": "perch-embeddings"},
+                "status": {"eq": "finished"},
+                "result": {"eq": "success"},
+            },
+            "projection": {"include": ["audio_recording_id"]},
+        },
+        qsp={"page": 1, "items": 1},
+    )
+
+
+def test_get_analysis_count_supports_all_recordings_filter():
+    client = Mock()
+    client.baw_filter.side_effect = [
+        {"meta": {"paging": {"total": 42}}},
+        {"meta": {"paging": {"total": 17}}},
+    ]
+
+    get_analysis_count(
+        client,
+        False,
+        analysis_job_id=3,
+        analysis_identifier="perch-embeddings",
+    )
+
+    assert client.baw_filter.call_args_list[0].kwargs["filter_params"]["filter"] == {}
+    assert client.baw_filter.call_args_list[1].kwargs["filter_params"]["filter"] == {
+        "scripts.analysis_identifier": {"eq": "perch-embeddings"},
+        "status": {"eq": "finished"},
+        "result": {"eq": "success"},
+    }
 
 
 

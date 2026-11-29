@@ -320,6 +320,54 @@ def get_embeddings(
     return result
 
 
+def get_analysis_count(
+    baw_api,
+    filter_params: dict | bool,
+    *,
+    analysis_job_id: int,
+    analysis_identifier: str,
+) -> dict[str, int]:
+    """Count recordings and successful analysis items for a recording filter."""
+    if filter_params is False:
+        recording_filter = {}
+    else:
+        filter_payload = wrap_filter(filter_params)
+        recording_filter = filter_payload["filter"]
+
+    recordings = baw_api.baw_filter(
+        model="audio_recordings",
+        filter_params={
+            "filter": recording_filter,
+            "projection": {"include": ["id"]},
+        },
+        qsp={"page": 1, "items": 1},
+    )
+    analyses = baw_api.baw_filter(
+        model=f"analysis_jobs/{analysis_job_id}/items",
+        filter_params={
+            "filter": {
+                **recording_filter,
+                "scripts.analysis_identifier": {"eq": analysis_identifier},
+                "status": {"eq": "finished"},
+                "result": {"eq": "success"},
+            },
+            "projection": {"include": ["audio_recording_id"]},
+        },
+        qsp={"page": 1, "items": 1},
+    )
+
+    try:
+        audio_recording_count = int(recordings["meta"]["paging"]["total"])
+        analysis_count = int(analyses["meta"]["paging"]["total"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("BAW count response did not include paging totals.") from exc
+
+    return {
+        "audio_recording_count": audio_recording_count,
+        "analysis_count": analysis_count,
+    }
+
+
 def get_embedding_counts(
     baw_api,
     filter_params: dict,
