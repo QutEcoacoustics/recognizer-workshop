@@ -6,7 +6,7 @@ from recognizer_workshop.app.create_database.create_database import (
     BAW_ANALYSIS_JOB_ID,
     DEFAULT_BAW_ANALYSIS_NAME,
 )
-from recognizer_workshop.app.services.baw_filters import FILTER_KEYS
+from recognizer_workshop.app.services.baw_filters import RECORDING_FILTER_FIELDS
 
 
 def _recording_filter_for_availability(filter_params: dict | bool) -> dict:
@@ -25,11 +25,11 @@ def _recording_filter_for_availability(filter_params: dict | bool) -> dict:
     if not isinstance(recording_filter, dict):
         raise ValueError("The recording filter must be a dictionary.")
 
-    unsupported_keys = set(recording_filter) - set(FILTER_KEYS)
+    unsupported_keys = set(recording_filter) - RECORDING_FILTER_FIELDS.keys()
     if unsupported_keys:
         unsupported = ", ".join(sorted(unsupported_keys))
         raise ValueError(
-            "Database availability counts support only project, region, and site "
+            "Database availability counts support only configured recording "
             f"filters; got unsupported key(s): {unsupported}."
         )
 
@@ -43,6 +43,7 @@ def get_database_analysis_count(api_client, filter_params: dict | bool) -> dict[
 
     recording_filter = _recording_filter_for_availability(filter_params)
     analysis_identifier = DEFAULT_BAW_ANALYSIS_NAME.rsplit("_", 1)[0]
+
     analysis_filter = {
         **recording_filter,
         "scripts.analysis_identifier": {"eq": analysis_identifier},

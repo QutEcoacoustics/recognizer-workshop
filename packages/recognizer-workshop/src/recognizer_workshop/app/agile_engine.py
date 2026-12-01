@@ -867,7 +867,7 @@ class agile_state:
             except KeyError:
                 baw_filters = None
             if baw_filters:
-                return baw_filters.get('filters', None)
+                return baw_filters.to_dict().get('filters')
 
         log.warning("No baw_filters found in db metadata")
         return None

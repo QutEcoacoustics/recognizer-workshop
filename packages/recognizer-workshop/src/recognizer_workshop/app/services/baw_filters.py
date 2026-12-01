@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from typing import Mapping
 
-FILTER_KEYS: tuple[str, ...] = ("projects.id", "regions.id", "sites.id")
-
-DEFAULT_FILTER_DISPLAY_LABELS: dict[str, str] = {
-    "projects.id": "Projects",
-    "regions.id": "Regions",
-    "sites.id": "Sites",
+# a dict of supported audio recording filter fields and their display names
+RECORDING_FILTER_FIELDS: dict[str, str] = {
+    "projects.id": "Project IDs",
+    "regions.id": "Region IDs",
+    "sites.id": "Site IDs",
 }
+
+DEFAULT_FILTER_DISPLAY_LABELS = RECORDING_FILTER_FIELDS
 
 
 def parse_csv_ints(value: str | None) -> list[int] | None:
@@ -28,11 +29,18 @@ def parse_csv_ints(value: str | None) -> list[int] | None:
 
 
 def normalize_filter_dict(filter_dict: Mapping | None) -> dict[str, dict[str, list[int]]] | None:
+    """Normalize a supported recording filter for UI comparison and display.
+
+    Keep only fields declared in ``RECORDING_FILTER_FIELDS`` whose predicate
+    contains an ``in`` list, and convert all ID values to integers. This gives
+    the filter editor a stable representation even when persisted or externally
+    supplied filters contain string IDs or additional fields.
+    """
     if not filter_dict:
         return None
 
     normalized: dict[str, dict[str, list[int]]] = {}
-    for key in FILTER_KEYS:
+    for key in RECORDING_FILTER_FIELDS:
         payload = filter_dict.get(key)
         if not isinstance(payload, Mapping):
             continue
@@ -80,7 +88,7 @@ def format_filter_params_for_display(
     labels = key_labels or DEFAULT_FILTER_DISPLAY_LABELS
     parts: list[str] = []
 
-    for key in FILTER_KEYS:
+    for key in RECORDING_FILTER_FIELDS:
         payload = normalized.get(key)
         if not payload:
             continue

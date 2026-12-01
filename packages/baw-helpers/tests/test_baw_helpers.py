@@ -9,7 +9,6 @@ from baw_helpers.baw_helpers import (
     simple_filter,
     get_random_audio_recordings,
     get_events_for_sites,
-    get_embedding_counts,
 )
 from baw_helpers.baw_helpers import sample_filter_pages
 
@@ -145,22 +144,6 @@ def test_get_events_for_sites(prod_api_client):
         pytest.warns(UserWarning, match="No events found in Project 1. Hydration logic was not exercised.")
 
 
-def test_get_embedding_counts(prod_api_client):
-    """Test the get_embedding_counts function."""
-
-    # 1. Setup Filter (Using Project 1 or a known stable project)
-    filter_params = simple_filter(project_ids=1084)
-
-    # 2. Call Function
-    # Using a known job ID on staging (e.g., default 3 is usually safe, or use 1)
-    result = get_embedding_counts(
-        baw_api=prod_api_client,
-        filter_params=filter_params
-    )
-
-    assert result is not None, "Expected a result dictionary"
-
-
 def test_get_record_count_uses_lightweight_query():
     client = Mock()
     client.baw_filter.return_value = {"meta": {"paging": {"total": 42}}}
@@ -177,6 +160,27 @@ def test_get_record_count_uses_lightweight_query():
         model="audio_recordings",
         filter_params={
             "filter": recording_filter,
+            "projection": {"include": ["id"]},
+        },
+        qsp={"page": 1, "items": 1},
+    )
+
+
+def test_get_record_count_preserves_supplied_filter():
+    client = Mock()
+    client.baw_filter.return_value = {"meta": {"paging": {"total": 17}}}
+    record_filter = {
+        "audio_recording_id": {"in": [21, 22]},
+        "regions.id": {"eq": 11},
+    }
+
+    result = get_record_count(client, "analysis_jobs/3/items", record_filter)
+
+    assert result == 17
+    client.baw_filter.assert_called_once_with(
+        model="analysis_jobs/3/items",
+        filter_params={
+            "filter": record_filter,
             "projection": {"include": ["id"]},
         },
         qsp={"page": 1, "items": 1},

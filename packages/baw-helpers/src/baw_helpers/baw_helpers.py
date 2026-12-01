@@ -348,25 +348,6 @@ def get_record_count(
         raise ValueError("BAW count response did not include paging totals.") from exc
 
 
-def get_embedding_counts(
-    baw_api,
-    filter_params: dict,
-    analysis_job_id: int=3,
-    analysis_name="perch-embeddings_4"):
-    """
-    For a particular filter (e.g., project, region, site), get counts of
-    audio recordings and counts of embeddings.
-    """
-    recordings = baw_api.baw_filter(model="audio_recordings", filter_params=filter_params)
-    results = baw_api.baw_filter(model=f"analysis_jobs/{analysis_job_id}/items", filter_params=filter_params)
-    num_recordings = recordings['meta']['paging']['total']
-    num_embeddings = results['meta']['paging']['total']
-    return recordings, results
-
-    # print(f"Found {len(recordings.get('data', []))} audio recordings.")
-    # print(f" Found {len(results.get('data', []))} embeddings.")
-
-
 def get_events_for_sites_old(baw_api, filter_params, tags=None):
     """Get any audio recordings that have events for a specific region.
     region_index is the index of the region in the regions list.

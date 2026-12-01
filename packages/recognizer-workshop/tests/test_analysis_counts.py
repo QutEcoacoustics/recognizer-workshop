@@ -65,9 +65,16 @@ def test_get_database_analysis_count_supports_all_recordings(monkeypatch):
     )
 
 
-def test_get_database_analysis_count_rejects_unsupported_recording_ids():
+@pytest.mark.parametrize(
+    "filter_params",
+    [
+        {"id": {"in": [21, 22]}},
+        {"original_file_name": {"eq": "recording.wav"}},
+    ],
+)
+def test_get_database_analysis_count_rejects_unsupported_keys(filter_params):
     with pytest.raises(ValueError, match="unsupported key"):
         get_database_analysis_count(
             Mock(),
-            {"id": {"in": [21, 22]}},
+            filter_params,
         )
