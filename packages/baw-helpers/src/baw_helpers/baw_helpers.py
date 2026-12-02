@@ -320,23 +320,32 @@ def get_embeddings(
     return result
 
 
-def get_embedding_counts(
+def get_record_count(
     baw_api,
-    filter_params: dict,
-    analysis_job_id: int=3,
-    analysis_name="perch-embeddings_4"):
-    """
-    For a particular filter (e.g., project, region, site), get counts of
-    audio recordings and counts of embeddings.
-    """
-    recordings = baw_api.baw_filter(model="audio_recordings", filter_params=filter_params)
-    results = baw_api.baw_filter(model=f"analysis_jobs/{analysis_job_id}/items", filter_params=filter_params)
-    num_recordings = recordings['meta']['paging']['total']
-    num_embeddings = results['meta']['paging']['total']
-    return recordings, results
+    model: str,
+    filter_params: dict | bool,
+) -> int:
+    """Count records matching a filter for any BAW model."""
+    if filter_params is False:
+        record_filter = {}
+    elif isinstance(filter_params, dict):
+        record_filter = wrap_filter(filter_params)["filter"]
+    else:
+        raise ValueError("filter_params must be a dictionary or False.")
 
-    # print(f"Found {len(recordings.get('data', []))} audio recordings.")
-    # print(f" Found {len(results.get('data', []))} embeddings.")
+    response = baw_api.baw_filter(
+        model=model,
+        filter_params={
+            "filter": record_filter,
+            "projection": {"include": ["id"]},
+        },
+        qsp={"page": 1, "items": 1},
+    )
+
+    try:
+        return int(response["meta"]["paging"]["total"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("BAW count response did not include paging totals.") from exc
 
 
 def get_events_for_sites_old(baw_api, filter_params, tags=None):

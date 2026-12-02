@@ -7,6 +7,7 @@ The user supplies comma-separated IDs for one or more of projects, regions, and 
 import panel as pn
 
 from recognizer_workshop.app.services.baw_filters import (
+    RECORDING_FILTER_FIELDS,
     format_filter_params_for_display,
     normalize_first_filter,
     parse_csv_ints,
@@ -32,14 +33,9 @@ def resolve_filters_for_editor(
         fallback_to_legacy=fallback_to_legacy,
     )
 
-# --- Mappings for UI display and API keys ---
-FILTER_MAP = {
-    'Project IDs': 'projects.id',
-    'Region IDs': 'regions.id',
-    'Site IDs': 'sites.id'
-}
-# Reverse map for looking up the display name from the API key
-KEY_MAP = {v: k for k, v in FILTER_MAP.items()}
+# --- Mappings derived from the app's supported recording filters ---
+FILTER_MAP = {label: key for key, label in RECORDING_FILTER_FIELDS.items()}
+KEY_MAP = RECORDING_FILTER_FIELDS
 
 
 class FilterEditor:
