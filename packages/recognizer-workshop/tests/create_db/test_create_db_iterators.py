@@ -38,7 +38,11 @@ def test_remote_iterator_happy_path(mock_api_client, create_fake_parquet_bytes):
     
     assert mock_api_client.analysis_result_file.call_count == 2
     mock_api_client.analysis_result_file.assert_any_call(
-        arid=101, analysis_job_id=ANY, analysis_name=ANY, to_memory=True
+        arid=101,
+        analysis_job_id=3,
+        analysis_name="perch-embeddings_4",
+        filename="embeddings.parquet",
+        to_memory=True,
     )
 
 def test_remote_iterator_filters_offsets(mock_api_client, create_fake_parquet_bytes):
@@ -177,7 +181,7 @@ def test_normalization_integration(mock_api_client, create_fake_parquet_bytes):
     
     assert len(results) == 1
     mock_api_client.analysis_result_file.assert_called_with(
-        arid=999, analysis_job_id=ANY, analysis_name=ANY, to_memory=True
+        arid=999, analysis_job_id=ANY, analysis_name=ANY, filename=ANY, to_memory=True
     )
 
 

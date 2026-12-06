@@ -19,7 +19,7 @@ from recognizer_workshop.app.services.database_status import (
 )
 from recognizer_workshop.ui.panel.components.native.filter_editor import FilterEditor
 from recognizer_workshop.ui.panel.utils import patch_tqdm
-from recognizer_workshop.ui.panel.utils.latest_thread_task import LatestThreadTask
+from recognizer_workshop.ui.panel.utils.background_request_runner import BackgroundRequestRunner
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +40,7 @@ def build(vm):
     max_embeddings = pn.widgets.IntInput(name="Max Total Embeddings in DB", value=200_000, start=-1)
     use_cached_list = pn.widgets.Checkbox(name="Use Cached Recording List", value=True, visible=False)
     cache_hint = pn.pane.Markdown("", visible=False)
+    # Keep the button width stable when its label changes for an existing DB.
     btn_create = pn.widgets.Button(
         name="Create Database",
         button_type="primary",
@@ -103,7 +104,8 @@ def build(vm):
         )
         availability_pane.object = f"_Could not load availability counts: {error}_"
 
-    availability_task = LatestThreadTask(
+    # Fetch off the UI thread and prevent older filters from overwriting newer counts.
+    availability_runner = BackgroundRequestRunner(
         on_start=_show_availability_loading,
         on_success=_show_availability_counts,
         on_error=_show_availability_error,
@@ -113,18 +115,21 @@ def build(vm):
         if filters is None:
             filters = filter_editor.value
         if not filters or (not (vm.eng and vm.eng.active_client)):
-            availability_task.invalidate()
+            # Discard in-flight results when there is no filter or client to count.
+            availability_runner.invalidate()
             availability_pane.object = (
                 "_Set a filter and initialize a BAW API client to load counts._"
             )
             return
-        availability_task.run(vm.eng.get_analysis_count, filters[0])
+        availability_runner.run(vm.eng.get_analysis_count, filters[0])
 
-    def _on_filter_saved(_filters):
-        _update_cache_toggle_state(_filters)
-        _start_availability_refresh(_filters)
+    def _on_filter_changed(filters):
+        # Pass the new value through: during `seed_from_db` the editor's value
+        # is already updated, but this keeps the hook independent of call order.
+        _start_availability_refresh(filters)
 
     def _update_cache_toggle_state(filters=None):
+        # The save hook receives the new filter before the editor stores it.
         if filters is None:
             filters = filter_editor.value
         cached_file = _cached_file_for_filters(filters)
@@ -138,12 +143,19 @@ def build(vm):
 
     # The filter editor owns the recording filter. Read it via `filter_editor.value`;
     # it seeds itself from existing DB metadata and refreshes the cache toggle on save.
+    # Availability counts are refreshed only on the two inputs they depend on:
+    # the filter value (editor `on_change`) and the API client (`api_client_initialised`).
     filter_editor = FilterEditor(
         vm,
         dataset_priority=['search_set'],
         fallback_to_legacy=True,
-        on_save=_on_filter_saved,
+        on_save=_update_cache_toggle_state,
+        on_change=_on_filter_changed,
     )
+
+    @pn.depends(vm.obs.ensure("api_client_initialised").param.version, watch=True)
+    def _on_api_client_initialised(_):
+        _start_availability_refresh()
 
     def _db_exists() -> bool:
         """Return True if a database already exists at the configured path."""
@@ -271,9 +283,9 @@ def build(vm):
         _update_button_state()
 
         # Seed the editor from the latest DB metadata when engine/db state changes.
-        # This only fills the value if the user hasn't already set one.
+        # This only fills the value if the user hasn't already set one; if it does,
+        # the editor's on_change hook triggers the availability refresh.
         filter_editor.seed_from_db()
-        _start_availability_refresh()
 
         # Re-render the status box and button visibility for the (re)loaded DB.
         _refresh_status_section()
@@ -491,6 +503,8 @@ def build(vm):
 
     # Populate the status box and button visibility on load.
     _refresh_status_section()
+    # Initial availability state: the editor's constructor seed does not fire
+    # on_change, so kick the refresh once for whatever filter/client exist now.
     if pn.state.curdoc:
         pn.state.curdoc.add_next_tick_callback(_start_availability_refresh)
     else:

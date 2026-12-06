@@ -144,50 +144,58 @@ def test_get_events_for_sites(prod_api_client):
         pytest.warns(UserWarning, match="No events found in Project 1. Hydration logic was not exercised.")
 
 
-def test_get_record_count_uses_lightweight_query():
+@pytest.mark.parametrize(
+    ("model", "filter_params", "expected_filter"),
+    [
+        (
+            "audio_recordings",
+            {"regions.id": {"in": [11, 12]}},
+            {"regions.id": {"in": [11, 12]}},
+        ),
+        (
+            "analysis_jobs/3/items",
+            {
+                "filter": {
+                    "audio_recording_id": {"in": [21, 22]},
+                    "regions.id": {"eq": 11},
+                }
+            },
+            {
+                "audio_recording_id": {"in": [21, 22]},
+                "regions.id": {"eq": 11},
+            },
+        ),
+        ("audio_recordings", False, {}),
+    ],
+)
+def test_get_record_count_uses_lightweight_query(model, filter_params, expected_filter):
+    """Keep count requests small while accepting bare, wrapped and wildcard filters."""
     client = Mock()
     client.baw_filter.return_value = {"meta": {"paging": {"total": 42}}}
-    recording_filter = {"regions.id": {"in": [11, 12]}}
 
-    result = get_record_count(
-        client,
-        "audio_recordings",
-        recording_filter,
-    )
+    result = get_record_count(client, model, filter_params)
 
     assert result == 42
     client.baw_filter.assert_called_once_with(
-        model="audio_recordings",
+        model=model,
         filter_params={
-            "filter": recording_filter,
+            "filter": expected_filter,
             "projection": {"include": ["id"]},
         },
         qsp={"page": 1, "items": 1},
     )
 
 
-def test_get_record_count_preserves_supplied_filter():
+def test_get_record_count_rejects_true_filter():
+    """Reject True rather than interpreting it as the False wildcard."""
     client = Mock()
-    client.baw_filter.return_value = {"meta": {"paging": {"total": 17}}}
-    record_filter = {
-        "audio_recording_id": {"in": [21, 22]},
-        "regions.id": {"eq": 11},
-    }
-
-    result = get_record_count(client, "analysis_jobs/3/items", record_filter)
-
-    assert result == 17
-    client.baw_filter.assert_called_once_with(
-        model="analysis_jobs/3/items",
-        filter_params={
-            "filter": record_filter,
-            "projection": {"include": ["id"]},
-        },
-        qsp={"page": 1, "items": 1},
-    )
+    with pytest.raises(ValueError, match="filter_params must be a dictionary or False"):
+        get_record_count(client, "audio_recordings", True)
+    client.baw_filter.assert_not_called()
 
 
 def test_get_record_count_rejects_malformed_paging_totals():
+    """Surface malformed responses instead of reporting an invented count."""
     client = Mock()
     client.baw_filter.return_value = {"meta": {"paging": {}}}
 

@@ -36,14 +36,17 @@ from baw_helpers.settings import baw_settings
 
 from recognizer_workshop.app.create_database.embedding_config_loader import load_baw_embedding_config
 from recognizer_workshop.app.services.baw_insertions import record_embeddings_added
+from recognizer_workshop.app.services.baw_constants import (
+    DEFAULT_EMBEDDING_MODEL,
+    EMBEDDING_MODELS,
+    EmbeddingAnalysis,
+    get_embedding_analysis,
+)
 
     
 log = logging.getLogger(__name__)
 
 PARQUET_METADATA_COLUMNS = ('source', 'channel', 'offset',)
-
-BAW_ANALYSIS_JOB_ID = 3
-DEFAULT_BAW_ANALYSIS_NAME = "perch-embeddings_4"
 
 _DEFAULT = object()
 
@@ -309,8 +312,7 @@ def iter_parquet_dataframes(
     api_client=None,
     prefetch: int = 1,
     columns: list[str] | None = None,
-    analysis_job_id: int = BAW_ANALYSIS_JOB_ID, 
-    analysis_name: str = DEFAULT_BAW_ANALYSIS_NAME,
+    analysis: EmbeddingAnalysis | None = None,
     max_auth_errors: int = 3,
     db = None,
     hop_size_s: float = 5.0,
@@ -332,8 +334,7 @@ def iter_parquet_dataframes(
             hop_size_s=hop_size_s,
             prefetch=prefetch,
             columns=columns,
-            analysis_job_id=analysis_job_id,
-            analysis_name=analysis_name,
+            analysis=analysis,
             max_auth_errors=max_auth_errors,
             progress_callback=progress_callback,
         )
@@ -354,8 +355,7 @@ def _iter_remote_parquet_dataframes(
     api_client,
     prefetch: int = 1,
     columns: list[str] | None = None,
-    analysis_job_id: int = BAW_ANALYSIS_JOB_ID,
-    analysis_name: str = DEFAULT_BAW_ANALYSIS_NAME,
+    analysis: EmbeddingAnalysis | None = None,
     max_auth_errors: int = 3,
     db = None,
     hop_size_s: float = 5.0,
@@ -372,6 +372,8 @@ def _iter_remote_parquet_dataframes(
       - how many remote reads to queue ahead. For efficiency, it will download the next few files while processing the current one.
     @param: columns
       - optional column projection
+    @param: analysis
+      - which BAW analysis results to download; looked up from api_client's workbench if None
     @param: max_auth_errors
       - maximum number of consecutive 401 authentication errors before aborting
     @hop_size_s:
@@ -383,6 +385,9 @@ def _iter_remote_parquet_dataframes(
     
     if api_client is None:
         raise ValueError("api_client is required when parquet_source is a list of ARIDs")
+
+    if analysis is None:
+        analysis = get_embedding_analysis(api_client.base_url)
     
     log.info("Starting download of %d parquet files from API", len(items))
     total_items = len(items)
@@ -409,8 +414,9 @@ def _iter_remote_parquet_dataframes(
 
         buf = api_client.analysis_result_file(
             arid=item['id'],
-            analysis_job_id=analysis_job_id,
-            analysis_name=analysis_name,
+            analysis_job_id=analysis.analysis_job_id,
+            analysis_name=analysis.analysis_name,
+            filename=analysis.result_filename,
             to_memory=True # get an io buffer rather than save to file
         )
         if buf is None:
@@ -563,7 +569,7 @@ def _iter_local_parquet_dataframes(parquet_source, *, columns: list[str] | None 
 def _load_embedding_config(config: str | Path | dict | None):
     """
     Accepts:
-      - None -> use DEFAULT_BAW_ANALYSIS_NAME via load_baw_embedding_config
+      - None -> use the default embedding model's packaged config via load_baw_embedding_config
       - dict/ConfigDict -> normalize & return ConfigDict
       - Path -> must exist; load via load_embedding_config
       - str -> if path exists load it, else treat as named config via load_baw_embedding_config
@@ -572,7 +578,7 @@ def _load_embedding_config(config: str | Path | dict | None):
       - FileNotFoundError for non-existent Path
     """
     if config is None:
-        config = DEFAULT_BAW_ANALYSIS_NAME
+        config = EMBEDDING_MODELS[DEFAULT_EMBEDDING_MODEL]["embedding_config"]
 
     if isinstance(config, (dict, config_dict.ConfigDict)):
         return config_dict.ConfigDict(config)
@@ -682,6 +688,11 @@ def create_empty_db(
     db.insert_metadata('legacy_config', legacy_config)
     db.insert_metadata('audio_sources', audio_sources.to_config_dict())
     db.insert_metadata('model_config', model_config.to_config_dict())
+    # Only perch_8 is supported for now; databases without this key are perch_8.
+    db.insert_metadata(
+        'embedding_model',
+        config_dict.ConfigDict({'name': DEFAULT_EMBEDDING_MODEL}),
+    )
     db.commit()
     
     return db, model_config

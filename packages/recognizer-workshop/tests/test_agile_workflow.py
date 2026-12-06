@@ -64,6 +64,7 @@ def test_engine_is_db_loaded_reflects_db_assignment(minimal_config):
 
 
 def test_get_baw_filters_converts_legacy_metadata_to_plain_dict(minimal_config):
+    """Keep legacy ConfigDict filters usable by consumers requiring plain dicts."""
     eng = agile_state(minimal_config)
     eng.db = MagicMock()
     legacy_metadata = config_dict.ConfigDict({

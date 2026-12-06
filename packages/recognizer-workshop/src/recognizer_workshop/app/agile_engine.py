@@ -867,6 +867,8 @@ class agile_state:
             except KeyError:
                 baw_filters = None
             if baw_filters:
+                # Legacy metadata is a ConfigDict; consumers need plain nested
+                # dictionaries for filter comparison and JSON serialization.
                 return baw_filters.to_dict().get('filters')
 
         log.warning("No baw_filters found in db metadata")

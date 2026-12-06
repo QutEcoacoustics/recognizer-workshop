@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import Mapping
 
-# a dict of supported audio recording filter fields and their display names
+# For simplicity we only support filters that use exactly one of these fields. 
+# this is because the filter may be reused by the events service, and this just makes it easier to ensure compatibility.
+# we also do some normalization to use a 'in' list for all supported fields, and this again makes it simpler to do this. 
 RECORDING_FILTER_FIELDS: dict[str, str] = {
     "projects.id": "Project IDs",
     "regions.id": "Region IDs",

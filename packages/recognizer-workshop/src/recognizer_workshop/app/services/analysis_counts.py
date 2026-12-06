@@ -2,15 +2,19 @@ from concurrent.futures import ThreadPoolExecutor
 
 from baw_helpers.baw_helpers import get_record_count
 
-from recognizer_workshop.app.create_database.create_database import (
-    BAW_ANALYSIS_JOB_ID,
-    DEFAULT_BAW_ANALYSIS_NAME,
+from recognizer_workshop.app.services.baw_constants import (
+    EmbeddingAnalysis,
+    get_embedding_analysis,
 )
 from recognizer_workshop.app.services.baw_filters import RECORDING_FILTER_FIELDS
 
 
 def _recording_filter_for_availability(filter_params: dict | bool) -> dict:
-    """Validate and unwrap the simple recording filter used by the UI."""
+    """Unwrap and validate the editor's filter for both count endpoints.
+
+    The same keys are sent to recordings and analysis items, where unsupported
+    fields such as ``id`` could refer to different kinds of records.
+    """
     if filter_params is False:
         return {}
 
@@ -36,21 +40,40 @@ def _recording_filter_for_availability(filter_params: dict | bool) -> dict:
     return recording_filter
 
 
+def _get_analysis_count(api_client, analysis: EmbeddingAnalysis, recording_filter: dict) -> int:
+    """Count successful items that produced the embeddings we download."""
+    # Results are downloaded from
+    # ".../{script.analysis_identifier}_{provenance.version}/{result_filename}".
+    # Filter on both parts: the provenance pins the model output (a script
+    # revision keeps its provenance unless its output changes), and the
+    # identifier excludes other scripts, e.g. a classifier, that share it.
+    analysis_filter = {
+        **recording_filter,
+        "scripts.analysis_identifier": {"eq": analysis.analysis_identifier},
+        "scripts.provenance_id": {"eq": analysis.provenance_id},
+        "status": {"eq": "finished"},
+        "result": {"eq": "success"},
+    }
+    return get_record_count(
+        api_client,
+        f"analysis_jobs/{analysis.analysis_job_id}/items",
+        analysis_filter,
+    )
+
+
 def get_database_analysis_count(api_client, filter_params: dict | bool) -> dict[str, int]:
-    """Count source recordings and available embeddings for database creation."""
+    """Count matching recordings and successful analysis items for the UI.
+
+    The counts are separate because not every matching recording has an
+    available result from the analysis used for database creation.
+    """
     if api_client is None:
         raise ValueError("BAW API client not initialized.")
 
     recording_filter = _recording_filter_for_availability(filter_params)
-    analysis_identifier = DEFAULT_BAW_ANALYSIS_NAME.rsplit("_", 1)[0]
+    analysis = get_embedding_analysis(api_client.base_url)
 
-    analysis_filter = {
-        **recording_filter,
-        "scripts.analysis_identifier": {"eq": analysis_identifier},
-        "status": {"eq": "finished"},
-        "result": {"eq": "success"},
-    }
-
+    # Fetch both independent totals concurrently to reduce the wait for the UI.
     with ThreadPoolExecutor(max_workers=2) as executor:
         recording_count_future = executor.submit(
             get_record_count,
@@ -59,10 +82,10 @@ def get_database_analysis_count(api_client, filter_params: dict | bool) -> dict[
             recording_filter,
         )
         analysis_count_future = executor.submit(
-            get_record_count,
+            _get_analysis_count,
             api_client,
-            f"analysis_jobs/{BAW_ANALYSIS_JOB_ID}/items",
-            analysis_filter,
+            analysis,
+            recording_filter,
         )
 
         return {

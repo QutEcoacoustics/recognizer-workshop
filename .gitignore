@@ -5,6 +5,7 @@ recognizer-workshop.code-workspace
 
 
 local_scripts/*
+/local_planning/
 /perch-hoplite/
 cache/*
 

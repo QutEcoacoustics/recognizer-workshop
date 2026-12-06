@@ -325,7 +325,10 @@ def get_record_count(
     model: str,
     filter_params: dict | bool,
 ) -> int:
-    """Count records matching a filter for any BAW model."""
+    """Count matching BAW records matching the filterwithout downloading the full result set.
+
+    requests a minimal projection of page 1 with 1 item and checkes the metadata for the total count.
+    """
     if filter_params is False:
         record_filter = {}
     elif isinstance(filter_params, dict):
