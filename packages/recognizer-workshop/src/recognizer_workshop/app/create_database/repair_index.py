@@ -24,13 +24,12 @@ from baw_helpers.baw_utils import extract_domain_and_arid
 from baw_helpers.baw_api import AuthenticationError
 
 from recognizer_workshop.app.create_database.create_database import (
-    BAW_ANALYSIS_JOB_ID,
-    DEFAULT_BAW_ANALYSIS_NAME,
     PARQUET_METADATA_COLUMNS,
     _decode_serialized_embedding,
     _has_serialized_embeddings,
     convert_source_to_original_url,
 )
+from recognizer_workshop.app.services.baw_constants import get_embedding_analysis
 
 log = logging.getLogger(__name__)
 
@@ -83,8 +82,6 @@ def repair_index(
     api_clients: dict,
     *,
     prefetch: int = 1,
-    analysis_job_id: int = BAW_ANALYSIS_JOB_ID,
-    analysis_name: str = DEFAULT_BAW_ANALYSIS_NAME,
     progress_callback: Callable[[dict], None] | None = None,
     stop_event: threading.Event | None = None,
 ):
@@ -98,9 +95,8 @@ def repair_index(
     Args:
         db: A ThreadedSQLiteUsearchDB instance (already opened; index may be empty).
         api_clients: A dict mapping domain URLs to baw_api client instances.
+            Each domain's analysis results are located via get_embedding_analysis.
         prefetch: Number of parquet downloads to queue ahead.
-        analysis_job_id: BAW analysis job ID for parquet lookup.
-        analysis_name: BAW analysis name for parquet lookup.
         progress_callback: Optional callback for progress updates.
         stop_event: Optional threading.Event to signal early stop.
 
@@ -138,6 +134,11 @@ def repair_index(
             "errors": 0,
         }
 
+    analyses = {
+        domain: get_embedding_analysis(domain)
+        for domain in {item['domain'] for item in items}
+    }
+
     # 3. Ensure usearch index is in memory for writing
     if not db._ui_loaded:
         db.ui.load()
@@ -171,10 +172,12 @@ def repair_index(
 
     def fetch_one(item):
         client = api_clients[item['domain']]
+        analysis = analyses[item['domain']]
         buf = client.analysis_result_file(
             arid=item['id'],
-            analysis_job_id=analysis_job_id,
-            analysis_name=analysis_name,
+            analysis_job_id=analysis.analysis_job_id,
+            analysis_name=analysis.analysis_name,
+            filename=analysis.result_filename,
             to_memory=True,
         )
         if buf is None:

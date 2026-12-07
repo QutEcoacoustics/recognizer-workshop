@@ -181,6 +181,7 @@ def mock_api_client():
     Use this when you don't want to hit the real API.
     """
     client = MagicMock()
+    client.base_url = "https://api.ecosounds.org"
     return client
 
 

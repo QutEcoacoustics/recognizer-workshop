@@ -13,7 +13,9 @@ from pathlib import Path
 import pytest
 from ml_collections import config_dict
 
-from recognizer_workshop.app.create_database.create_database import _load_embedding_config, DEFAULT_BAW_ANALYSIS_NAME
+from recognizer_workshop.app.create_database.create_database import _load_embedding_config
+
+DEFAULT_EMBEDDING_CONFIG_NAME = "perch-embeddings_4"
 
 
 def test_dict_input_returns_configdict():
@@ -43,9 +45,9 @@ def test_none_uses_default_named_config(monkeypatch):
     monkeypatch.setattr(mod, "load_baw_embedding_config", fake_load_baw)
 
     out = _load_embedding_config(None)
-    assert called["name"] == DEFAULT_BAW_ANALYSIS_NAME
+    assert called["name"] == DEFAULT_EMBEDDING_CONFIG_NAME
     assert isinstance(out, config_dict.ConfigDict)
-    assert out["name"] == DEFAULT_BAW_ANALYSIS_NAME
+    assert out["name"] == DEFAULT_EMBEDDING_CONFIG_NAME
 
 
 def test_path_input_calls_load_embedding_config(monkeypatch, tmp_path):

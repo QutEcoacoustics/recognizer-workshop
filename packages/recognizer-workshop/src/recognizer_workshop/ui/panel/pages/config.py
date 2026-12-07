@@ -600,6 +600,9 @@ def build(vm):
                     vm.notify("Workbench clients initialized but none are currently usable", "warn")
             except Exception as e:
                 vm.notify(_friendly_engine_error(e), "error")
+            # Announce (re)initialisation even if no client is usable, so listeners
+            # re-evaluate against the current active_client rather than a stale one.
+            vm.obs.bump("api_client_initialised")
 
             sync_config_to_ui()
 

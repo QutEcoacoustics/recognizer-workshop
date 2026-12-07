@@ -50,6 +50,7 @@ _observables_names = [
     "config_state",  # config loaded/changed
     "target_labels", # active label selector updates when this changes
     "active_label", # when the active label is changed, so that the label selector can update the selected item
+    "api_client_initialised",  # BAW API client(s) were (re)initialised, e.g. after a token change; active_client may differ
 ]
 
 

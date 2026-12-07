@@ -170,6 +170,7 @@ def test_serialized_parquet_is_decoded_and_ingested_as_float16(tmp_path):
         config=None,
     )
     assert model_config.embedding_dim == expected_embeddings.shape[1]
+    assert db.get_metadata('embedding_model').name == "perch_8"
 
     add_parquet_to_db(
         db=db,

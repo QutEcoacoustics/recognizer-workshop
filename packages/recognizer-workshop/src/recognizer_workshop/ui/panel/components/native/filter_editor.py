@@ -4,13 +4,18 @@ A reusable component for displaying and editing BAW filters for recordings.
 The user supplies comma-separated IDs for one or more of projects, regions, and sites.
 
 """
+import logging
+
 import panel as pn
 
 from recognizer_workshop.app.services.baw_filters import (
+    RECORDING_FILTER_FIELDS,
     format_filter_params_for_display,
     normalize_first_filter,
     parse_csv_ints,
 )
+
+log = logging.getLogger(__name__)
 
 
 def resolve_filters_for_editor(
@@ -32,14 +37,9 @@ def resolve_filters_for_editor(
         fallback_to_legacy=fallback_to_legacy,
     )
 
-# --- Mappings for UI display and API keys ---
-FILTER_MAP = {
-    'Project IDs': 'projects.id',
-    'Region IDs': 'regions.id',
-    'Site IDs': 'sites.id'
-}
-# Reverse map for looking up the display name from the API key
-KEY_MAP = {v: k for k, v in FILTER_MAP.items()}
+# Derive both dropdown and display mappings from the fields accepted by counts.
+FILTER_MAP = {label: key for key, label in RECORDING_FILTER_FIELDS.items()}
+KEY_MAP = RECORDING_FILTER_FIELDS
 
 
 class FilterEditor:
@@ -59,6 +59,12 @@ class FilterEditor:
         on_save: Optional callable invoked with the new filter list (``[filter]``)
             when the user saves. Use this to persist the value (e.g. write it to
             the engine). If it raises, the new value is not retained.
+        on_change: Optional callable invoked with the new filter list whenever
+            the editor's value actually changes: after a successful save, when
+            ``seed_from_db`` populates an empty editor, or via ``set_value``.
+            Not invoked for the initial seed performed by the constructor; read
+            ``.value`` after construction for the starting state. Exceptions
+            raised by this hook do not affect the saved value.
     """
 
     def __init__(
@@ -68,11 +74,13 @@ class FilterEditor:
         dataset_priority: list[str] | None = None,
         fallback_to_legacy: bool = True,
         on_save=None,
+        on_change=None,
     ):
         self.vm = vm
         self._dataset_priority = dataset_priority
         self._fallback_to_legacy = fallback_to_legacy
         self._on_save = on_save
+        self._on_change = None
         self._value: list = []
 
         # --- Widgets ---
@@ -102,7 +110,10 @@ class FilterEditor:
         self._btn_save.on_click(lambda _: self._save())
 
         # Seed the initial value from the DB (if available) and render.
+        # The change hook is attached afterwards so the constructor's seed is
+        # not reported as a change.
         self.seed_from_db()
+        self._on_change = on_change
 
     # --- Public API ---
     @property
@@ -117,8 +128,12 @@ class FilterEditor:
 
     def set_value(self, filters):
         """Set the filter value directly and refresh the display."""
-        self._value = filters or []
+        new_value = filters or []
+        changed = new_value != self._value
+        self._value = new_value
         self._update_display()
+        if changed:
+            self._notify_change()
 
     def seed_from_db(self):
         """Populate the value from DB metadata, but only if it is currently empty.
@@ -138,8 +153,18 @@ class FilterEditor:
         )
         self._value = resolved or []
         self._update_display()
+        if self._value:
+            self._notify_change()
 
     # --- Internal logic ---
+    def _notify_change(self):
+        """Call the user-supplied on_change callback if it was supplied, catching any errors"""
+        if self._on_change is None:
+            return
+        try:
+            self._on_change(list(self._value))
+        except Exception:
+            log.exception("FilterEditor on_change hook failed")
     def _parse_editor_value(self):
         selected_key = self._filter_type_select.value
         input_text = self._ids_input.value.strip()
@@ -233,3 +258,6 @@ class FilterEditor:
             self._update_display()
         except Exception as e:
             self.vm.notify(f"Could not save filter: {e}", "error")
+            return
+        # Notify listeners only after the new filter has been retained.
+        self._notify_change()

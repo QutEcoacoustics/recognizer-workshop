@@ -1,5 +1,6 @@
 
 from pathlib import Path
+from ml_collections import config_dict
 import pytest
 from unittest.mock import MagicMock
 
@@ -60,6 +61,32 @@ def test_engine_is_db_loaded_reflects_db_assignment(minimal_config):
     assert eng.is_db_loaded is False
     eng.db = MagicMock()  # simulate a successfully loaded db
     assert eng.is_db_loaded is True
+
+
+def test_get_baw_filters_converts_legacy_metadata_to_plain_dict(minimal_config):
+    """Keep legacy ConfigDict filters usable by consumers requiring plain dicts."""
+    eng = agile_state(minimal_config)
+    eng.db = MagicMock()
+    legacy_metadata = config_dict.ConfigDict({
+        "filters": [
+            {"regions.id": {"in": [11, 12]}},
+        ],
+    })
+
+    def get_metadata(key):
+        if key == "baw_insertions":
+            raise KeyError(key)
+        if key == "baw_filters":
+            return legacy_metadata
+        raise AssertionError(f"Unexpected metadata key: {key}")
+
+    eng.db.get_metadata.side_effect = get_metadata
+
+    filters = eng.get_baw_filters()
+
+    assert filters == [{"regions.id": {"in": [11, 12]}}]
+    assert type(filters[0]) is dict
+    assert type(filters[0]["regions.id"]) is dict
 
 
 @pytest.mark.skip(reason="WIP: Full workflow test not complete")

@@ -19,6 +19,7 @@ from recognizer_workshop.app.services.database_status import (
 )
 from recognizer_workshop.ui.panel.components.native.filter_editor import FilterEditor
 from recognizer_workshop.ui.panel.utils import patch_tqdm
+from recognizer_workshop.ui.panel.utils.background_request_runner import BackgroundRequestRunner
 
 log = logging.getLogger(__name__)
 
@@ -39,11 +40,22 @@ def build(vm):
     max_embeddings = pn.widgets.IntInput(name="Max Total Embeddings in DB", value=200_000, start=-1)
     use_cached_list = pn.widgets.Checkbox(name="Use Cached Recording List", value=True, visible=False)
     cache_hint = pn.pane.Markdown("", visible=False)
-    btn_create = pn.widgets.Button(name="Create Database", button_type="primary", icon="database")
+    # Keep the button width stable when its label changes for an existing DB.
+    btn_create = pn.widgets.Button(
+        name="Create Database",
+        button_type="primary",
+        icon="database",
+        width=220,
+        sizing_mode="fixed",
+    )
     btn_stop = pn.widgets.Button(name="⏹ Stop", button_type="danger", visible=False)
     progress_bar = pn.widgets.Progress(name='Progress', active=True, visible=False, sizing_mode="stretch_width")
     status_pane = pn.pane.Markdown("")
     progress_pane = pn.pane.Markdown("", visible=False)
+    availability_pane = pn.pane.Markdown(
+        "_Loading available recording and embedding counts..._",
+        sizing_mode="stretch_width",
+    )
     
     # Alert shown when no auth token is available
     auth_warning = pn.pane.Alert(
@@ -72,8 +84,55 @@ def build(vm):
         db_dir = vm.config.db_path.expanduser()
         return db_dir / f"_source_arids_{filter_hash}.json"
 
-    def _update_cache_toggle_state():
-        cached_file = _cached_file_for_filters(filter_editor.value)
+    def _show_availability_loading():
+        availability_pane.object = (
+            "_Loading available recording and embedding counts..._"
+        )
+
+    def _show_availability_counts(counts):
+        availability_pane.object = (
+            f"**Recordings matching filter:** "
+            f"{counts['audio_recording_count']:,}   "
+            f"**Recordings with embeddings:** "
+            f"{counts['analysis_count']:,}"
+        )
+
+    def _show_availability_error(error):
+        log.error(
+            "Could not load recording and embedding counts",
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        availability_pane.object = f"_Could not load availability counts: {error}_"
+
+    # Fetch off the UI thread and prevent older filters from overwriting newer counts.
+    availability_runner = BackgroundRequestRunner(
+        on_start=_show_availability_loading,
+        on_success=_show_availability_counts,
+        on_error=_show_availability_error,
+    )
+
+    def _start_availability_refresh(filters=None):
+        if filters is None:
+            filters = filter_editor.value
+        if not filters or (not (vm.eng and vm.eng.active_client)):
+            # Discard in-flight results when there is no filter or client to count.
+            availability_runner.invalidate()
+            availability_pane.object = (
+                "_Set a filter and initialize a BAW API client to load counts._"
+            )
+            return
+        availability_runner.run(vm.eng.get_analysis_count, filters[0])
+
+    def _on_filter_changed(filters):
+        # Pass the new value through: during `seed_from_db` the editor's value
+        # is already updated, but this keeps the hook independent of call order.
+        _start_availability_refresh(filters)
+
+    def _update_cache_toggle_state(filters=None):
+        # The save hook receives the new filter before the editor stores it.
+        if filters is None:
+            filters = filter_editor.value
+        cached_file = _cached_file_for_filters(filters)
         has_cache = cached_file is not None and cached_file.exists()
         use_cached_list.visible = has_cache
         cache_hint.visible = has_cache
@@ -84,12 +143,19 @@ def build(vm):
 
     # The filter editor owns the recording filter. Read it via `filter_editor.value`;
     # it seeds itself from existing DB metadata and refreshes the cache toggle on save.
+    # Availability counts are refreshed only on the two inputs they depend on:
+    # the filter value (editor `on_change`) and the API client (`api_client_initialised`).
     filter_editor = FilterEditor(
         vm,
         dataset_priority=['search_set'],
         fallback_to_legacy=True,
-        on_save=lambda _f: _update_cache_toggle_state(),
+        on_save=_update_cache_toggle_state,
+        on_change=_on_filter_changed,
     )
+
+    @pn.depends(vm.obs.ensure("api_client_initialised").param.version, watch=True)
+    def _on_api_client_initialised(_):
+        _start_availability_refresh()
 
     def _db_exists() -> bool:
         """Return True if a database already exists at the configured path."""
@@ -217,7 +283,8 @@ def build(vm):
         _update_button_state()
 
         # Seed the editor from the latest DB metadata when engine/db state changes.
-        # This only fills the value if the user hasn't already set one.
+        # This only fills the value if the user hasn't already set one; if it does,
+        # the editor's on_change hook triggers the availability refresh.
         filter_editor.seed_from_db()
 
         # Re-render the status box and button visibility for the (re)loaded DB.
@@ -436,6 +503,12 @@ def build(vm):
 
     # Populate the status box and button visibility on load.
     _refresh_status_section()
+    # Initial availability state: the editor's constructor seed does not fire
+    # on_change, so kick the refresh once for whatever filter/client exist now.
+    if pn.state.curdoc:
+        pn.state.curdoc.add_next_tick_callback(_start_availability_refresh)
+    else:
+        pn.state.onload(_start_availability_refresh)
 
     return pn.Column(
         pn.Row("## Build Database", pn.Spacer(), database_help_btn),
@@ -450,11 +523,11 @@ def build(vm):
             ),
             pn.Column(
                 filter_editor.view,
+                availability_pane,
                 sizing_mode="stretch_width",
             ),
             sizing_mode="stretch_width",
         ),
-        pn.layout.Divider(),
         pn.Row(btn_create, btn_stop, align="start"),
         progress_bar,
         status_pane,

@@ -1,9 +1,15 @@
 import os
 from pathlib import Path
+from unittest.mock import Mock
 import pytest
 
 from baw_helpers import baw_api
-from baw_helpers.baw_helpers import simple_filter, get_random_audio_recordings, get_events_for_sites, get_embedding_counts
+from baw_helpers.baw_helpers import (
+    get_record_count,
+    simple_filter,
+    get_random_audio_recordings,
+    get_events_for_sites,
+)
 from baw_helpers.baw_helpers import sample_filter_pages
 
 STAGING_URL = "https://api.staging.ecosounds.org"
@@ -138,20 +144,63 @@ def test_get_events_for_sites(prod_api_client):
         pytest.warns(UserWarning, match="No events found in Project 1. Hydration logic was not exercised.")
 
 
-def test_get_embedding_counts(prod_api_client):
-    """Test the get_embedding_counts function."""
+@pytest.mark.parametrize(
+    ("model", "filter_params", "expected_filter"),
+    [
+        (
+            "audio_recordings",
+            {"regions.id": {"in": [11, 12]}},
+            {"regions.id": {"in": [11, 12]}},
+        ),
+        (
+            "analysis_jobs/3/items",
+            {
+                "filter": {
+                    "audio_recording_id": {"in": [21, 22]},
+                    "regions.id": {"eq": 11},
+                }
+            },
+            {
+                "audio_recording_id": {"in": [21, 22]},
+                "regions.id": {"eq": 11},
+            },
+        ),
+        ("audio_recordings", False, {}),
+    ],
+)
+def test_get_record_count_uses_lightweight_query(model, filter_params, expected_filter):
+    """Keep count requests small while accepting bare, wrapped and wildcard filters."""
+    client = Mock()
+    client.baw_filter.return_value = {"meta": {"paging": {"total": 42}}}
 
-    # 1. Setup Filter (Using Project 1 or a known stable project)
-    filter_params = simple_filter(project_ids=1084)
+    result = get_record_count(client, model, filter_params)
 
-    # 2. Call Function
-    # Using a known job ID on staging (e.g., default 3 is usually safe, or use 1)
-    result = get_embedding_counts(
-        baw_api=prod_api_client,
-        filter_params=filter_params
+    assert result == 42
+    client.baw_filter.assert_called_once_with(
+        model=model,
+        filter_params={
+            "filter": expected_filter,
+            "projection": {"include": ["id"]},
+        },
+        qsp={"page": 1, "items": 1},
     )
 
-    assert result is not None, "Expected a result dictionary"
+
+def test_get_record_count_rejects_true_filter():
+    """Reject True rather than interpreting it as the False wildcard."""
+    client = Mock()
+    with pytest.raises(ValueError, match="filter_params must be a dictionary or False"):
+        get_record_count(client, "audio_recordings", True)
+    client.baw_filter.assert_not_called()
+
+
+def test_get_record_count_rejects_malformed_paging_totals():
+    """Surface malformed responses instead of reporting an invented count."""
+    client = Mock()
+    client.baw_filter.return_value = {"meta": {"paging": {}}}
+
+    with pytest.raises(ValueError, match="did not include paging totals"):
+        get_record_count(client, "audio_recordings", False)
 
 
 

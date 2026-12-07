@@ -5,7 +5,6 @@ import io
 import json
 import logging
 import os
-import re
 import sys
 import threading
 from datetime import datetime, timezone
@@ -16,11 +15,6 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from .settings import baw_settings
-
-# regex to determine default analysis results filenames based on analysis_name patterns
-ANALYSIS_FILENAME_MAP = {
-    re.compile(r"embeddings", re.I): "embeddings.parquet",
-}
 
 log = logging.getLogger(__name__)
 
@@ -232,7 +226,7 @@ class baw_api:
         arid: int,
         analysis_job_id: int,
         analysis_name: str,
-        filename: str = None,
+        filename: str,
         *,
         params: dict | None = None,
         save_path: str | None = None,
@@ -247,17 +241,6 @@ class baw_api:
         # raise if in anonumous mode, because results files always need auth
         if self.token is None:
             raise AuthenticationError("Authentication token is required to download analysis result files.")
-
-        if filename is None:
-
-            # if the analysis_name matches the regex in the key of the filename map, set filename to the value of that key
-            for key, value in ANALYSIS_FILENAME_MAP.items():
-                if re.search(key, analysis_name):
-                    filename = value
-                    break
-
-            if filename is None:
-                raise ValueError("Unable to determine filename from analysis_name")
 
         ep = f"/analysis_jobs/{analysis_job_id}/results/{arid}/{analysis_name}/{filename}"
         return self.download(ep, save_path, params=params, timeout=timeout, to_memory=to_memory)
